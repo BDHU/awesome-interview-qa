@@ -10,19 +10,38 @@
 - Enables deployment on resource-constrained devices
 
 ### 2. Explain the quantization formula.
-**Answer:**  
-Quantization: q = clamp(round(r / scale) + zero_point, qmin, qmax)   
-Dequantization: r ≈ (q - zero_point) × scale  
-Where:  
+**Answer:**
+Quantization: `q = clamp(round(r / scale) + zero_point, qmin, qmax)`
+
+Dequantization: `r ≈ (q - zero_point) × scale`
+
+Where:
+
 r: real (float)
 
 q: quantized (int)
 
-scale: scaling factor (float)
+scale: scaling factor (float) - determines step size between quantized values, calculated as `scale = (r_max - r_min) / (qmax - qmin)`
 
-zero_point: offset (int)
+zero_point: offset (int) - allows asymmetric quantization by shifting the quantized range to align with the real value range. Calculated as `zero_point = qmin - round(r_min / scale)` to ensure r_min maps to qmin. Derivation: Starting from `q = round(r / scale) + zero_point`, we want `qmin = round(r_min / scale) + zero_point`, solving gives `zero_point = qmin - round(r_min / scale)`
 
 [qmin, qmax]: quantization range (e.g., [-128, 127] for INT8)
+
+**Rationale:**
+The formula maps continuous real values to discrete integers efficiently:
+- **`r / scale`**: Maps the real value range to the quantized range. The scale factor determines the granularity of quantization.
+- **`round(...)`**: Converts to the nearest integer, minimizing quantization error by choosing the closest representable value.
+- **`+ zero_point`**: Enables asymmetric quantization for ranges not centered at zero. The zero_point is calculated as `zero_point = qmin - round(r_min / scale)` to ensure r_min maps exactly to qmin.
+  - **Example:** Range [−0.5, 2.0] → [0, 255]
+    - scale = (2.0 - (-0.5)) / 255 ≈ 0.0098
+    - Without offset: round(-0.5 / 0.0098) = -51
+    - To map -0.5 to 0, we need: zero_point = 0 - (-51) = 51
+    - Verification: q = round(-0.5 / 0.0098) + 51 = -51 + 51 = 0 ✓
+    - Result: −0.5→0, 0.0→51, 2.0→255
+  - This is crucial for neural networks where certain values like zero appear frequently (e.g., after ReLU).
+- **`clamp(...)`**: Enforces valid range boundaries [qmin, qmax], preventing overflow/underflow from rounding operations.
+
+This linear mapping allows fast quantization/dequantization using simple arithmetic operations that are hardware-friendly.
 
 ### 3. What's the difference between symmetric and asymmetric quantization?
 **Answer:**
